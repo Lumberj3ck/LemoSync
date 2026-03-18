@@ -1,3 +1,5 @@
+import type { Client } from '../shared/types.js';
+
 const chatForm = document.getElementById("chat") as HTMLFormElement;
 
 const socket = new WebSocket("ws://localhost:3000");
@@ -24,15 +26,28 @@ console.log("Public Key:", `-----BEGIN PUBLIC KEY-----\n${publicKeyBase64}\n----
 // const privateKeyBase64 = btoa(String.fromCharCode(...new Uint8Array(privateKeyBuffer)));
 // console.log("Private Key:", `-----BEGIN PRIVATE KEY-----\n${privateKeyBase64}\n-----END PRIVATE KEY-----`);
 
+let peers: Record<string, Client> = {};
+
 socket.addEventListener("open", (event) => {
+    let uuid = crypto.randomUUID()
     socket.send(
-        `{"action": "handshake", "peer_name": "Alice", "key": "${publicKeyBase64}"}`
+        `{"action": "handshake", "peer_name": "${uuid}", "key": "${publicKeyBase64}"}`
     )
-    socket.send(`{"action": "get_peers"}"}`)
+    socket.send(`{"action": "get_peers"}`)
 });
 
 socket.addEventListener("message", (event) => {
-    console.log("Message from server", event.data)
+    let msg = JSON.parse(event.data)
+
+    switch (msg.response) {
+        case "peers":
+            peers = JSON.parse(msg.data);
+            console.log(peers)
+            break;
+        default:
+            break;
+    }
+
 })
 
 chatForm.addEventListener("submit", (event) => {
@@ -40,6 +55,14 @@ chatForm.addEventListener("submit", (event) => {
       "ask from the server pub key of recipient" 
       const data = new FormData(event.target as HTMLFormElement);
       const message = data.get("message") as string;
+      const peer_name = data.get("peer") as string;
+
+      const peer = peers[peer_name]
+      if (peer == undefined){
+          alert("No such peer")
+          return
+      }
+
       socket.send(message);
     }
  )

@@ -1,15 +1,11 @@
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import http from 'http';
+import type { Client } from '../shared/types.js';
 
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
-
-interface Client{
-    name: string;
-    key: string;
-}
 
 interface Response{
     response: string
@@ -51,12 +47,13 @@ wss.on('connection', (ws) => {
                 clients[name] = {name: name, key: pubKey}
                 break
             case "get_peers":
-
+                ws.send(`{"response": "peers", "data": ${JSON.stringify(clients)}}`)
+                console.log("Resp with peers")
+                break
             default:
                 break;
         }
   });
-  ws.send('Hello!');
 });
 
 server.listen(3000);
