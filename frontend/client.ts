@@ -2,31 +2,22 @@ import type { Client } from '../shared/types.js';
 
 const chatForm = document.getElementById("chat") as HTMLFormElement;
 
-const socket = new WebSocket("ws://localhost:3000");
-
-// Generate RSA key pair
+// Generate ECDH key pair
 const keyPair: CryptoKeyPair = await crypto.subtle.generateKey(
-  {
-    name: "RSA-OAEP",
-    modulusLength: 2048,
-    publicExponent: new Uint8Array([1, 0, 1]),
-    hash: "SHA-256",
-  } as RsaHashedKeyGenParams,
-  true, // extractable
-  ["encrypt", "decrypt"]
+  { name: "ECDH", namedCurve: "P-256" },
+  true,
+  ["deriveKey"]
 );
 
 // Export public key as base64
-const publicKeyBuffer: ArrayBuffer = await crypto.subtle.exportKey("spki", keyPair.publicKey);
+const publicKeyBuffer: ArrayBuffer = await crypto.subtle.exportKey("raw", keyPair.publicKey);
 const publicKeyBase64 = btoa(String.fromCharCode(...new Uint8Array(publicKeyBuffer)));
 console.log("Public Key:", `-----BEGIN PUBLIC KEY-----\n${publicKeyBase64}\n-----END PUBLIC KEY-----`);
 
-// Export private key as base64
-// const privateKeyBuffer = await crypto.subtle.exportKey("pkcs8", keyPair.privateKey);
-// const privateKeyBase64 = btoa(String.fromCharCode(...new Uint8Array(privateKeyBuffer)));
-// console.log("Private Key:", `-----BEGIN PRIVATE KEY-----\n${privateKeyBase64}\n-----END PRIVATE KEY-----`);
 
 let peers: Record<string, Client> = {};
+
+const socket = new WebSocket("ws://localhost:3000");
 
 socket.addEventListener("open", (event) => {
     let uuid = crypto.randomUUID()
@@ -37,11 +28,13 @@ socket.addEventListener("open", (event) => {
 });
 
 socket.addEventListener("message", (event) => {
+    console.log("hellO")
     let msg = JSON.parse(event.data)
 
+    console.log("received message", msg)
     switch (msg.response) {
         case "peers":
-            peers = JSON.parse(msg.data);
+            peers = msg.data;
             console.log(peers)
             break;
         default:
@@ -50,7 +43,7 @@ socket.addEventListener("message", (event) => {
 
 })
 
-chatForm.addEventListener("submit", (event) => {
+chatForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       "ask from the server pub key of recipient" 
       const data = new FormData(event.target as HTMLFormElement);
@@ -61,7 +54,32 @@ chatForm.addEventListener("submit", (event) => {
       if (peer == undefined){
           alert("No such peer")
           return
-      }
+      } 
+
+      const otherPublicKeyBuffer = Uint8Array.from(atob(peer.key), c => c.charCodeAt(0));
+      const peerPublicKey = await crypto.subtle.importKey(
+          "raw",
+          otherPublicKeyBuffer,
+          { name: "ECDH", namedCurve: "P-256" },
+          true,
+          []  // no usages — it's just used in deriveKey
+      );
+
+      const sharedKey = await crypto.subtle.deriveKey(
+          { name: "ECDH", public: peerPublicKey},
+          keyPair.privateKey,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["encrypt", "decrypt"]
+      );
+
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ciphertext = await crypto.subtle.encrypt(
+          { name: "AES-GCM", iv },
+          sharedKey,
+          new TextEncoder().encode(message)
+      );
+      console.log(sharedKey)
 
       socket.send(message);
     }
