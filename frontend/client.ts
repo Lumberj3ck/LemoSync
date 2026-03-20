@@ -27,7 +27,7 @@ socket.addEventListener("open", (event) => {
     socket.send(JSON.stringify(getPeers))
 });
 
-socket.addEventListener("message", (event) => {
+socket.addEventListener("message", async (event) => {
     console.log("hellO")
     const msg: Response = JSON.parse(event.data)
 
@@ -37,6 +37,34 @@ socket.addEventListener("message", (event) => {
             peers = msg.data;
             console.log(peers)
             break;
+        case "peer-message":
+            const { nonce, data: ciphertext, to, from } = msg.data
+            const sender = peers[from]
+            if (sender == undefined) break
+
+            const senderKeyBuffer = Uint8Array.from(atob(sender.key), c => c.charCodeAt(0))
+            const senderPublicKey = await crypto.subtle.importKey(
+                "raw",
+                senderKeyBuffer,
+                { name: "ECDH", namedCurve: "P-256" },
+                true,
+                []
+            )
+            const sharedKey = await crypto.subtle.deriveKey(
+                { name: "ECDH", public: senderPublicKey },
+                keyPair.privateKey,
+                { name: "AES-GCM", length: 256 },
+                false,
+                ["encrypt", "decrypt"]
+            )
+            const iv = Uint8Array.from(atob(nonce), c => c.charCodeAt(0))
+            const plaintext = await crypto.subtle.decrypt(
+                { name: "AES-GCM", iv },
+                sharedKey,
+                Uint8Array.from(atob(ciphertext), c => c.charCodeAt(0))
+            )
+            console.log("Message from", from, ":", new TextDecoder().decode(plaintext))
+            break
         default:
             break;
     }
