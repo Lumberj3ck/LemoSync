@@ -22,6 +22,25 @@ const chatHistory = reactive<Record<string, ChatMessage[]>>({});
 const messageInput = ref("");
 const messagesEl = ref<HTMLElement | null>(null);
 
+// ── Chat persistence ──────────────────────────────────────────────────────────
+
+function historyKey() {
+  return `chat_history:${myUuid.value}`;
+}
+
+function loadHistory() {
+  const raw = localStorage.getItem(historyKey());
+  if (!raw) return;
+  const parsed: Record<string, { from: string; text: string; ts: string }[]> = JSON.parse(raw);
+  for (const [peer, msgs] of Object.entries(parsed)) {
+    chatHistory[peer] = msgs.map((m) => ({ ...m, ts: new Date(m.ts) }));
+  }
+}
+
+function saveHistory() {
+  localStorage.setItem(historyKey(), JSON.stringify(chatHistory));
+}
+
 let keyPair: CryptoKeyPair;
 let signingKeyPair: CryptoKeyPair;
 let publicKeyBuffer: ArrayBuffer;
@@ -104,6 +123,7 @@ function connect() {
       return id;
     })();
     myUuid.value = uuid;
+    loadHistory();
 
     const signature = await crypto.subtle.sign(
       { name: "ECDSA", hash: "SHA-256" },
@@ -148,6 +168,7 @@ function connect() {
         const text = new TextDecoder().decode(plaintext);
         if (!chatHistory[from]) chatHistory[from] = [];
         chatHistory[from].push({ from, text, ts: new Date() });
+        saveHistory();
         scrollToBottom();
         break;
       }
@@ -195,6 +216,7 @@ async function sendMessage() {
 
   if (!chatHistory[peerUuid]) chatHistory[peerUuid] = [];
   chatHistory[peerUuid].push({ from: "me", text, ts: new Date() });
+  saveHistory();
   messageInput.value = "";
   nextTick(scrollToBottom);
 }
