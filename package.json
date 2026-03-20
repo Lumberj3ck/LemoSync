@@ -13,7 +13,9 @@
 	"license": "ISC",
 	"type": "module",
 	"dependencies": {
+		"@vitejs/plugin-vue": "^6.0.5",
 		"express": "^5.2.1",
+		"vue": "^3.5.30",
 		"ws": "^8.19.0"
 	},
 	"devDependencies": {
