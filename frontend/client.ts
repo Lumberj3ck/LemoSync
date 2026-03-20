@@ -1,4 +1,4 @@
-import type { Client } from '../shared/types.js';
+import type { Client, Message, Response } from '../shared/types.js';
 
 const chatForm = document.getElementById("chat") as HTMLFormElement;
 
@@ -21,15 +21,15 @@ const socket = new WebSocket("ws://localhost:3000");
 
 socket.addEventListener("open", (event) => {
     let uuid = crypto.randomUUID()
-    socket.send(
-        `{"action": "handshake", "peer_name": "${uuid}", "key": "${publicKeyBase64}"}`
-    )
-    socket.send(`{"action": "get_peers"}`)
+    const handshake: Message = { action: "handshake", data: { peer_name: uuid, key: publicKeyBase64 } }
+    socket.send(JSON.stringify(handshake))
+    const getPeers: Message = { action: "get_peers", data: null }
+    socket.send(JSON.stringify(getPeers))
 });
 
 socket.addEventListener("message", (event) => {
     console.log("hellO")
-    let msg = JSON.parse(event.data)
+    const msg: Response = JSON.parse(event.data)
 
     console.log("received message", msg)
     switch (msg.response) {
@@ -40,7 +40,6 @@ socket.addEventListener("message", (event) => {
         default:
             break;
     }
-
 })
 
 chatForm.addEventListener("submit", async (event) => {
@@ -79,9 +78,11 @@ chatForm.addEventListener("submit", async (event) => {
           sharedKey,
           new TextEncoder().encode(message)
       );
-      console.log(sharedKey)
 
-      socket.send(message);
+      const ivBase64 = btoa(String.fromCharCode(...iv));
+      const ciphertextBase64 = btoa(String.fromCharCode(...new Uint8Array(ciphertext)));
+      let resp: Message = {action: "peer-message", data: {nonce: ivBase64, data: ciphertextBase64, to: peer.name}}
+      socket.send(JSON.stringify(resp));
     }
  )
 

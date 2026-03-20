@@ -1,19 +1,14 @@
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import http from 'http';
-import type { Client } from '../shared/types.js';
+import type { Client, Message, Response } from '../shared/types.js';
 
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
-interface Response{
-    response: string
-    error: string
-}
-
 function ErrorResponse(error_msg: string): Response{
-    return {response: "error", error: error_msg} 
+    return {response: "error", data: error_msg}
 }
 
 const clients: Record<string, Client> = {}
@@ -21,7 +16,7 @@ const clients: Record<string, Client> = {}
 wss.on('connection', (ws) => {
   ws.on('message', (data) => {
         try{
-            var msg = JSON.parse(data)  
+            var msg: Message = JSON.parse(data.toString())
         }catch (TypeError){
             console.log('received invalid json'); 
             let resp = ErrorResponse("Invalid message, message must be valid json" )
@@ -37,17 +32,18 @@ wss.on('connection', (ws) => {
         var action = msg["action"]
         switch (action) {
             case "handshake":
-                if (msg.peer_name == undefined || msg.key == undefined){
+                if (msg.data?.peer_name == undefined || msg.data?.key == undefined){
                     let resp = ErrorResponse("Missing peer_name or key fields")
-                    ws.send(JSON.stringify(resp)) 
-                    return     
+                    ws.send(JSON.stringify(resp))
+                    return
                 }
-                let name = msg["peer_name"]
-                let pubKey = msg["key"]
+                let name = msg.data.peer_name
+                let pubKey = msg.data.key
                 clients[name] = {name: name, key: pubKey}
                 break
             case "get_peers":
-                ws.send(`{"response": "peers", "data": ${JSON.stringify(clients)}}`)
+                const peersResp: Response = { response: "peers", data: clients }
+                ws.send(JSON.stringify(peersResp))
                 console.log("Resp with peers")
                 break
             default:
