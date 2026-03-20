@@ -17,12 +17,24 @@ const clients: Record<string, Client> = {};
 const sockets: Record<string, WebSocket> = {};
 const pendingMessages: Record<string, StoredMessage[]> = {};
 
+function broadcastPeers() {
+	const peersWithStatus: Record<string, Client> = {};
+	for (const [uuid, client] of Object.entries(clients)) {
+		peersWithStatus[uuid] = { ...client, online: sockets[uuid]?.readyState === 1 };
+	}
+	const msg = JSON.stringify({ response: "peers", data: peersWithStatus } satisfies Response);
+	for (const sock of Object.values(sockets)) {
+		if (sock.readyState === 1) sock.send(msg);
+	}
+}
+
 wss.on("connection", (ws) => {
 	let selfName: string | undefined = undefined;
 	ws.on("close", () => {
 		if (selfName) {
 			delete sockets[selfName];
 			console.log(`Peer ${selfName} disconnected`);
+			broadcastPeers();
 		}
 	});
 
@@ -89,6 +101,9 @@ wss.on("connection", (ws) => {
 				selfName = name;
 				console.log(clients);
 
+				// broadcast updated peer list to everyone (including the new peer)
+				broadcastPeers();
+
 				// flush any messages queued while peer was offline
 				const queued = pendingMessages[name];
 				if (queued?.length) {
@@ -100,19 +115,6 @@ wss.on("connection", (ws) => {
 					console.log(`Flushed ${queued.length} pending message(s) to ${name}`);
 				}
 				break;
-			case "get_peers": {
-				const peersWithStatus: Record<string, Client> = {};
-				for (const [uuid, client] of Object.entries(clients)) {
-					peersWithStatus[uuid] = {
-						...client,
-						online: sockets[uuid]?.readyState === 1, // 1 = OPEN
-					};
-				}
-				const peersResp: Response = { response: "peers", data: peersWithStatus };
-				ws.send(JSON.stringify(peersResp));
-				console.log("Resp with peers");
-				break;
-			}
 			case "peer-message": {
 				const to = msg.data?.to;
 				if (to == undefined || clients[to] == undefined) {

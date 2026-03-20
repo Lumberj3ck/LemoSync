@@ -122,7 +122,6 @@ function connect() {
       },
     };
     socket.send(JSON.stringify(handshake));
-    socket.send(JSON.stringify({ action: "get_peers", data: null }));
   });
 
   socket.addEventListener("message", async (event) => {
@@ -200,11 +199,6 @@ async function sendMessage() {
   nextTick(scrollToBottom);
 }
 
-function refreshPeers() {
-  if (socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ action: "get_peers", data: null }));
-  }
-}
 
 function scrollToBottom() {
   if (messagesEl.value) {
@@ -256,7 +250,6 @@ function formatTime(d: Date) {
 
       <div class="peers-header">
         <span>Peers</span>
-        <button class="refresh-btn" @click="refreshPeers" title="Refresh peers">⟳</button>
       </div>
 
       <ul class="peer-list">
@@ -396,18 +389,6 @@ body {
   justify-content: space-between;
 }
 
-.refresh-btn {
-  background: none;
-  border: none;
-  color: #71717a;
-  cursor: pointer;
-  font-size: 1rem;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 4px;
-  transition: color 0.15s;
-}
-.refresh-btn:hover { color: #e2e2e6; }
 
 .peer-list {
   list-style: none;
