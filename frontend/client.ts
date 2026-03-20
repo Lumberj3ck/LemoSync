@@ -40,7 +40,46 @@ async function loadOrGenerateKeyPair(): Promise<CryptoKeyPair> {
 	return keyPair;
 }
 
+// Load or generate persistent ECDSA key pair (for signing)
+async function loadOrGenerateSigningKeyPair(): Promise<CryptoKeyPair> {
+	const stored = localStorage.getItem("ecdsa_keypair");
+	if (stored) {
+		const { publicKeyJwk, privateKeyJwk } = JSON.parse(stored);
+		const publicKey = await crypto.subtle.importKey(
+			"jwk",
+			publicKeyJwk,
+			{ name: "ECDSA", namedCurve: "P-256" },
+			true,
+			["verify"],
+		);
+		const privateKey = await crypto.subtle.importKey(
+			"jwk",
+			privateKeyJwk,
+			{ name: "ECDSA", namedCurve: "P-256" },
+			true,
+			["sign"],
+		);
+		return { publicKey, privateKey };
+	}
+	const keyPair = await crypto.subtle.generateKey(
+		{ name: "ECDSA", namedCurve: "P-256" },
+		true,
+		["sign", "verify"],
+	);
+	const publicKeyJwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
+	const privateKeyJwk = await crypto.subtle.exportKey(
+		"jwk",
+		keyPair.privateKey,
+	);
+	localStorage.setItem(
+		"ecdsa_keypair",
+		JSON.stringify({ publicKeyJwk, privateKeyJwk }),
+	);
+	return keyPair;
+}
+
 const keyPair: CryptoKeyPair = await loadOrGenerateKeyPair();
+const signingKeyPair: CryptoKeyPair = await loadOrGenerateSigningKeyPair();
 
 // Export public key as base64
 const publicKeyBuffer: ArrayBuffer = await crypto.subtle.exportKey(
@@ -59,7 +98,7 @@ let peers: Record<string, Client> = {};
 
 const socket = new WebSocket("ws://localhost:3000");
 
-socket.addEventListener("open", (event) => {
+socket.addEventListener("open", async (event) => {
 	let uuid =
 		localStorage.getItem("peer_uuid") ??
 		(() => {
@@ -67,10 +106,17 @@ socket.addEventListener("open", (event) => {
 			localStorage.setItem("peer_uuid", id);
 			return id;
 		})();
-
+    const signature = await crypto.subtle.sign(
+        {name: "ECDSA", hash: "SHA-256"},
+        signingKeyPair.privateKey,
+        publicKeyBuffer
+    )
+	const signatureBase64 = btoa(String.fromCharCode(...new Uint8Array(signature)));
+	const signingPublicKeyBuffer = await crypto.subtle.exportKey("raw", signingKeyPair.publicKey);
+	const signingPublicKeyBase64 = btoa(String.fromCharCode(...new Uint8Array(signingPublicKeyBuffer)));
 	const handshake: Message = {
 		action: "handshake",
-		data: { peer_name: uuid, key: publicKeyBase64 },
+		data: { peer_name: uuid, key: publicKeyBase64, signing_key: signingPublicKeyBase64, signature: signatureBase64 },
 	};
 	socket.send(JSON.stringify(handshake));
 	const getPeers: Message = { action: "get_peers", data: null };

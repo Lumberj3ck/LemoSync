@@ -1,6 +1,7 @@
 import express from "express";
 import { WebSocketServer } from "ws";
 import http from "http";
+import { webcrypto } from "crypto";
 import type { WebSocket } from "ws";
 import type { Client, Message, Response } from "../shared/types.js";
 
@@ -17,7 +18,7 @@ const sockets: Record<string, WebSocket> = {};
 
 wss.on("connection", (ws) => {
 	let selfName: string | undefined = undefined;
-	ws.on("message", (data) => {
+	ws.on("message", async (data) => {
 		try {
 			var msg: Message = JSON.parse(data.toString());
 		} catch (TypeError) {
@@ -35,15 +36,49 @@ wss.on("connection", (ws) => {
 		var action = msg["action"];
 		switch (action) {
 			case "handshake":
-				if (msg.data?.peer_name == undefined || msg.data?.key == undefined) {
-					let resp = ErrorResponse("Missing peer_name or key fields");
+				if (msg.data?.peer_name == undefined || msg.data?.key == undefined || msg.data?.signing_key == undefined || msg.data?.signature == undefined) {
+					let resp = ErrorResponse("Missing peer_name, key, signing_key, or signature fields");
 					ws.send(JSON.stringify(resp));
 					return;
 				}
 				let name = msg.data.peer_name;
 				let pubKey = msg.data.key;
+                console.log("handshake ",msg.data)
+
+				const signingKeyBuffer = Uint8Array.from(atob(msg.data.signing_key), (c) => c.charCodeAt(0));
+				const signatureBuffer = Uint8Array.from(atob(msg.data.signature), (c) => c.charCodeAt(0));
+				const ecdhKeyBuffer = Uint8Array.from(atob(pubKey), (c) => c.charCodeAt(0));
+
+				let signingPublicKey: webcrypto.CryptoKey;
+				try {
+					signingPublicKey = await webcrypto.subtle.importKey(
+						"raw",
+						signingKeyBuffer,
+						{ name: "ECDSA", namedCurve: "P-256" },
+						true,
+						["verify"],
+					);
+				} catch {
+					ws.send(JSON.stringify(ErrorResponse("Invalid signing key")));
+					return;
+				}
+
+				const valid = await webcrypto.subtle.verify(
+					{ name: "ECDSA", hash: "SHA-256" },
+					signingPublicKey,
+					signatureBuffer,
+					ecdhKeyBuffer,
+				);
+
+				if (!valid) {
+					ws.send(JSON.stringify(ErrorResponse("Invalid signature")));
+					return;
+				}
+                console.log("valid sig handshake")
+
 				clients[name] = { name: name, key: pubKey };
 				sockets[name] = ws;
+                console.log(clients)
 				// remember it in clojure
 				selfName = name;
 				break;
