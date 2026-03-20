@@ -3,7 +3,7 @@ import { WebSocketServer } from "ws";
 import http from "http";
 import { webcrypto } from "crypto";
 import type { WebSocket } from "ws";
-import type { Client, Message, Response } from "../shared/types.js";
+import type { Client, Message, Response, StoredMessage } from "../shared/types.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -15,9 +15,17 @@ function ErrorResponse(error_msg: string): Response {
 
 const clients: Record<string, Client> = {};
 const sockets: Record<string, WebSocket> = {};
+const pendingMessages: Record<string, StoredMessage[]> = {};
 
 wss.on("connection", (ws) => {
 	let selfName: string | undefined = undefined;
+	ws.on("close", () => {
+		if (selfName) {
+			delete sockets[selfName];
+			console.log(`Peer ${selfName} disconnected`);
+		}
+	});
+
 	ws.on("message", async (data) => {
 		try {
 			var msg: Message = JSON.parse(data.toString());
@@ -78,27 +86,50 @@ wss.on("connection", (ws) => {
 
 				clients[name] = { name: name, key: pubKey };
 				sockets[name] = ws;
-                console.log(clients)
-				// remember it in clojure
 				selfName = name;
+				console.log(clients);
+
+				// flush any messages queued while peer was offline
+				const queued = pendingMessages[name];
+				if (queued?.length) {
+					for (const stored of queued) {
+						const fwd: Response = { response: "peer-message", data: stored };
+						ws.send(JSON.stringify(fwd));
+					}
+					delete pendingMessages[name];
+					console.log(`Flushed ${queued.length} pending message(s) to ${name}`);
+				}
 				break;
-			case "get_peers":
-				const peersResp: Response = { response: "peers", data: clients };
+			case "get_peers": {
+				const peersWithStatus: Record<string, Client> = {};
+				for (const [uuid, client] of Object.entries(clients)) {
+					peersWithStatus[uuid] = {
+						...client,
+						online: sockets[uuid]?.readyState === 1, // 1 = OPEN
+					};
+				}
+				const peersResp: Response = { response: "peers", data: peersWithStatus };
 				ws.send(JSON.stringify(peersResp));
 				console.log("Resp with peers");
 				break;
-			case "peer-message":
+			}
+			case "peer-message": {
 				const to = msg.data?.to;
-				if (to == undefined || sockets[to] == undefined) {
+				if (to == undefined || clients[to] == undefined) {
 					ws.send(JSON.stringify(ErrorResponse("Recipient not found")));
 					return;
 				}
-				const forward: Response = {
-					response: "peer-message",
-					data: { ...msg.data, from: selfName },
-				};
-				sockets[to].send(JSON.stringify(forward));
+				const payload = { ...msg.data, from: selfName };
+				if (sockets[to]?.readyState === 1) {
+					const forward: Response = { response: "peer-message", data: payload };
+					sockets[to].send(JSON.stringify(forward));
+				} else {
+					if (!pendingMessages[to]) pendingMessages[to] = [];
+					pendingMessages[to].push({ nonce: payload.nonce, data: payload.data, from: payload.from });
+					console.log(`Queued message for offline peer ${to} (queue size: ${pendingMessages[to].length})`);
+				}
 				break;
+			}
 			default:
 				break;
 		}

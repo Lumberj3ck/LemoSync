@@ -133,6 +133,7 @@ function connect() {
         for (const [uuid, client] of Object.entries(msg.data as Record<string, Client>)) {
           if (uuid !== myUuid.value) peers[uuid] = client;
         }
+        // if selected peer disappeared from list, keep them selected (they may be offline)
         break;
 
       case "peer-message": {
@@ -268,7 +269,7 @@ function formatTime(d: Date) {
         >
           <span class="peer-avatar">{{ shortId(uuid).charAt(0).toUpperCase() }}</span>
           <span class="peer-name" :title="uuid">{{ shortId(uuid) }}</span>
-          <span v-if="chatHistory[uuid]?.length" class="unread-dot"></span>
+          <span class="online-dot" :class="client.online ? 'on' : 'off'" :title="client.online ? 'Online' : 'Offline'"></span>
         </li>
         <li v-if="Object.keys(peers).length === 0" class="no-peers">
           No peers connected
@@ -281,7 +282,13 @@ function formatTime(d: Date) {
       <template v-if="selectedPeer">
         <header class="chat-header">
           <span class="chat-peer-name">{{ selectedPeerName }}</span>
-          <span class="chat-peer-full" :title="selectedPeer">{{ selectedPeer }}</span>
+          <span class="chat-peer-full" :title="selectedPeer ?? ''">{{ selectedPeer }}</span>
+          <span
+            v-if="selectedPeer && peers[selectedPeer]"
+            class="peer-status-badge"
+            :class="peers[selectedPeer].online ? 'badge-on' : 'badge-off'"
+          >{{ peers[selectedPeer].online ? "online" : "offline" }}</span>
+          <span v-else-if="selectedPeer" class="peer-status-badge badge-off">offline</span>
         </header>
 
         <div class="messages" ref="messagesEl">
@@ -438,13 +445,15 @@ body {
 
 .peer-name { font-size: 0.85rem; font-family: monospace; flex: 1; }
 
-.unread-dot {
+.online-dot {
   width: 8px;
   height: 8px;
-  background: #60a5fa;
   border-radius: 50%;
   flex-shrink: 0;
+  margin-left: auto;
 }
+.online-dot.on  { background: #4ade80; }
+.online-dot.off { background: #52525b; }
 
 .no-peers {
   padding: 16px;
@@ -465,9 +474,21 @@ body {
   padding: 14px 20px;
   border-bottom: 1px solid #27272a;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
 }
+
+.peer-status-badge {
+  font-size: 0.68rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-left: auto;
+}
+.badge-on  { background: #14532d; color: #4ade80; }
+.badge-off { background: #3f3f46; color: #71717a; }
 .chat-peer-name { font-weight: 600; font-family: monospace; font-size: 1rem; }
 .chat-peer-full { font-size: 0.72rem; color: #52525b; font-family: monospace; }
 
